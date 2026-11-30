@@ -3,54 +3,93 @@ plan_id: 001-persistent-tasks-in-postgres-with-web-ui
 spec: 001-persistent-tasks-in-postgres-with-web-ui
 feature: Keep tasks in a Postgres database and show and create them on the website's start page
 gitops_app: ika100-demo/taskboard31-gitops
-status: draft
+status: completed
 repos:
-  - id: taskboard31-gitops
-    shape: gitops-app
-    summary: Declare the postgres database for the Task API and wire the website to the API
-    acs: [AC-001.1, AC-001.3]
-    order: before-merge
-    gitops:
-      - {resource: postgres, type: database}
-      - {uses: postgres, component: taskboard31-api}
-      - {env: {API_URL: 'http://taskboard31-api'}, component: taskboard31-web}
-    depends_on: []
-    done: false
-  - id: taskboard31-api
-    shape: service-python
-    summary: Keep tasks in Postgres
-    acs: [AC-001.1, AC-001.2]
-    criteria:
-      - "Given tasks created through `POST /tasks`, when the service restarts against the same database (or a new version starts against it), then `GET /tasks` returns `200` with every one of those tasks, each with the same `id`, `title` and `due_date` the create response returned, oldest first (system AC-001.1) (replaces AC-001.7)"
-      - "Given `DATABASE_URL` points at an empty Postgres database, when the service starts, then it creates the tasks table itself, `/ready` answers `200` and `GET /tasks` returns `200` with `[]` (system AC-001.1)"
-      - "Given the database is unreachable, when a client sends `GET /tasks`, then the response is `503` with the JSON body `{\"detail\": \"Database unavailable\"}` and never `200` with an empty array (system AC-001.2)"
-      - "Given the database is unreachable, when a client sends a valid `POST /tasks`, then the response is `503` with the JSON body `{\"detail\": \"Database unavailable\"}`, and once the database is reachable again `GET /tasks` does not contain that task (system AC-001.2)"
-      - "Given the database is unreachable, when `/ready` is requested, then it answers `503` (not ready) while `/health` still answers `200`; once the database is reachable again, `/ready` answers `200` and `GET /tasks` and `POST /tasks` work without a restart (system AC-001.2)"
-    arguments: |
-      Storage swap only: the `POST /tasks` / `GET /tasks` contract of spec 001 (fields, 422 body, ordering, ids) stays as it is.
-      The connection comes from `DATABASE_URL` (set by the system's `uses: [postgres]`, PG* variables also present).
-      Creation order must survive a restart: order by a stored creation sequence, not by the id.
-      Each database call is bounded by a 5 s timeout (see Timeouts).
-    depends_on: []
-    done: false
-  - id: taskboard31-web
-    shape: web-nextjs
-    summary: Show and create tasks on the start page
-    acs: [AC-001.3, AC-001.4, AC-001.5, AC-001.6, AC-001.7, AC-001.8]
-    criteria:
-      - "Given `GET /tasks` of the API returns tasks, when a person opens `/`, then the page lists every task in the order the API returned them (oldest first), each with its title and its `due_date` shown as `YYYY-MM-DD`, or no date when `due_date` is `null` (system AC-001.3)"
-      - "Given `GET /tasks` of the API returns `[]`, when a person opens `/`, then the page shows \"No tasks yet.\" and the create form with a title field and an optional date input (system AC-001.4)"
-      - "Given the start page, when a person enters the title \"Buy milk\" and the due date 2026-12-24 and submits, then the website sends `POST /tasks` with `{\"title\": \"Buy milk\", \"due_date\": \"2026-12-24\"}` (an empty date input is sent as `\"due_date\": null`), and on `201` the returned task appears at the end of the list without a manual reload and the form is emptied (system AC-001.5)"
-      - "Given the create form, when a person submits an empty title or a title of only spaces, then \"Title is required\" is shown at the title field, the entered values stay in the form and no request is sent to the API (system AC-001.6)"
-      - "Given the create form, when a person submits a title longer than 200 characters, then \"Title must be at most 200 characters\" is shown at the title field, the entered values stay and no request is sent; when the API answers `422`, the `msg` of each `detail` entry is shown at the field named by the last element of its `loc`, and the values stay (system AC-001.6)"
-      - "Given the API is unreachable, slower than 5 s, or answers `GET /tasks` with anything but `200` and a JSON array, when a person opens `/`, then the page still loads with status `200` and shows \"Tasks could not be loaded. Please try again later.\" where the list would be (system AC-001.7)"
-      - "Given the API is unreachable, slower than 5 s, or answers a valid create with a status other than `201` or `422` (for example `503`), when a person submits the form, then the page shows \"The task could not be saved. Please try again.\" and the entered values stay in the form (system AC-001.8)"
-      - "Given the website runs with `API_URL` set, when it loads or creates tasks, then it calls the API at `API_URL` from the server side only; the browser never calls the API directly (system AC-001.3, AC-001.5)"
-    arguments: |
-      The start page `/` is the only page; English text. The API is reached through `API_URL` (server components /
-      server actions or a route handler), never from the browser.
-    depends_on: []
-    done: false
+- id: taskboard31-gitops
+  shape: gitops-app
+  summary: Declare the postgres database for the Task API and wire the website to the API
+  acs:
+  - AC-001.1
+  - AC-001.3
+  order: before-merge
+  gitops:
+  - resource: postgres
+    type: database
+  - uses: postgres
+    component: taskboard31-api
+  - env:
+      API_URL: http://taskboard31-api
+    component: taskboard31-web
+  depends_on: []
+  done: true
+- id: taskboard31-api
+  shape: service-python
+  summary: Keep tasks in Postgres
+  acs:
+  - AC-001.1
+  - AC-001.2
+  criteria:
+  - Given tasks created through `POST /tasks`, when the service restarts against the same database (or
+    a new version starts against it), then `GET /tasks` returns `200` with every one of those tasks, each
+    with the same `id`, `title` and `due_date` the create response returned, oldest first (system AC-001.1)
+    (replaces AC-001.7)
+  - Given `DATABASE_URL` points at an empty Postgres database, when the service starts, then it creates
+    the tasks table itself, `/ready` answers `200` and `GET /tasks` returns `200` with `[]` (system AC-001.1)
+  - 'Given the database is unreachable, when a client sends `GET /tasks`, then the response is `503` with
+    the JSON body `{"detail": "Database unavailable"}` and never `200` with an empty array (system AC-001.2)'
+  - 'Given the database is unreachable, when a client sends a valid `POST /tasks`, then the response is
+    `503` with the JSON body `{"detail": "Database unavailable"}`, and once the database is reachable
+    again `GET /tasks` does not contain that task (system AC-001.2)'
+  - Given the database is unreachable, when `/ready` is requested, then it answers `503` (not ready) while
+    `/health` still answers `200`; once the database is reachable again, `/ready` answers `200` and `GET
+    /tasks` and `POST /tasks` work without a restart (system AC-001.2)
+  arguments: |
+    Storage swap only: the `POST /tasks` / `GET /tasks` contract of spec 001 (fields, 422 body, ordering, ids) stays as it is.
+    The connection comes from `DATABASE_URL` (set by the system's `uses: [postgres]`, PG* variables also present).
+    Creation order must survive a restart: order by a stored creation sequence, not by the id.
+    Each database call is bounded by a 5 s timeout (see Timeouts).
+  depends_on: []
+  done: true
+- id: taskboard31-web
+  shape: web-nextjs
+  summary: Show and create tasks on the start page
+  acs:
+  - AC-001.3
+  - AC-001.4
+  - AC-001.5
+  - AC-001.6
+  - AC-001.7
+  - AC-001.8
+  criteria:
+  - Given `GET /tasks` of the API returns tasks, when a person opens `/`, then the page lists every task
+    in the order the API returned them (oldest first), each with its title and its `due_date` shown as
+    `YYYY-MM-DD`, or no date when `due_date` is `null` (system AC-001.3)
+  - Given `GET /tasks` of the API returns `[]`, when a person opens `/`, then the page shows "No tasks
+    yet." and the create form with a title field and an optional date input (system AC-001.4)
+  - 'Given the start page, when a person enters the title "Buy milk" and the due date 2026-12-24 and submits,
+    then the website sends `POST /tasks` with `{"title": "Buy milk", "due_date": "2026-12-24"}` (an empty
+    date input is sent as `"due_date": null`), and on `201` the returned task appears at the end of the
+    list without a manual reload and the form is emptied (system AC-001.5)'
+  - Given the create form, when a person submits an empty title or a title of only spaces, then "Title
+    is required" is shown at the title field, the entered values stay in the form and no request is sent
+    to the API (system AC-001.6)
+  - Given the create form, when a person submits a title longer than 200 characters, then "Title must
+    be at most 200 characters" is shown at the title field, the entered values stay and no request is
+    sent; when the API answers `422`, the `msg` of each `detail` entry is shown at the field named by
+    the last element of its `loc`, and the values stay (system AC-001.6)
+  - Given the API is unreachable, slower than 5 s, or answers `GET /tasks` with anything but `200` and
+    a JSON array, when a person opens `/`, then the page still loads with status `200` and shows "Tasks
+    could not be loaded. Please try again later." where the list would be (system AC-001.7)
+  - Given the API is unreachable, slower than 5 s, or answers a valid create with a status other than
+    `201` or `422` (for example `503`), when a person submits the form, then the page shows "The task
+    could not be saved. Please try again." and the entered values stay in the form (system AC-001.8)
+  - Given the website runs with `API_URL` set, when it loads or creates tasks, then it calls the API at
+    `API_URL` from the server side only; the browser never calls the API directly (system AC-001.3, AC-001.5)
+  arguments: |
+    The start page `/` is the only page; English text. The API is reached through `API_URL` (server components /
+    server actions or a route handler), never from the browser.
+  depends_on: []
+  done: true
 gitops_pin: []
 ---
 
